@@ -30,3 +30,28 @@ test('retains the draft when the network fails', async ({ page }) => {
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByLabel('Название')).toHaveValue('Черновик');
 });
+
+test('rejects a stale draft when another tab switches accounts', async ({ page, context }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Аккаунт 1' }).click();
+  await page.getByRole('button', { name: '+ Задача' }).click();
+
+  const title = `Черновик ${randomUUID()}`;
+  await page.getByLabel('Название').fill(title);
+  const otherTab = await context.newPage();
+  const response = await otherTab.request.post('/api/v1/session', {
+    headers: { 'X-Life-Quest': '1' },
+    data: { account: 'demo-b' },
+  });
+  expect(response.ok()).toBe(true);
+
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByRole('alert')).toContainText('Сессия изменилась');
+  await expect(page.getByLabel('Название')).toHaveCount(0);
+
+  const tasks = await otherTab.request.get('/api/v1/tasks', {
+    headers: { 'X-Life-Quest-Account': 'demo-b' },
+  });
+  expect(tasks.ok()).toBe(true);
+  expect(await tasks.json()).not.toContainEqual(expect.objectContaining({ title }));
+});

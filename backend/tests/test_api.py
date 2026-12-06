@@ -30,6 +30,7 @@ def client(account):
         ).status_code
         == 200
     )
+    result.headers["X-Life-Quest-Account"] = account
     return result
 
 
@@ -149,3 +150,61 @@ def test_completion_undo_archive():
             user.delete(path, headers=WRITE, params={"version": 3}).status_code == 204
         )
         assert user.get(path).status_code == 404
+
+
+def test_stale_tab_cannot_act_as_new_account():
+    with client("demo-a") as browser:
+        assert (
+            browser.post(
+                f"{API}/session", headers=WRITE, json={"account": "demo-b"}
+            ).status_code
+            == 200
+        )
+        assert browser.get(f"{API}/session").json() == {"account": "demo-b"}
+
+        new_tab = {"X-Life-Quest-Account": "demo-b"}
+        existing = browser.post(
+            f"{API}/tasks",
+            headers={**WRITE, **new_tab, "Idempotency-Key": str(uuid4())},
+            json={"title": "Account B task"},
+        ).json()
+        path = f"{API}/tasks/{existing['id']}"
+        assert browser.get(f"{API}/tasks").status_code == 412
+        assert browser.get(path).status_code == 412
+        assert create(browser, title="Stale draft").status_code == 412
+        assert (
+            browser.put(
+                path, headers=WRITE, json={"title": "Stale edit", "version": 1}
+            ).status_code
+            == 412
+        )
+        assert (
+            browser.delete(path, headers=WRITE, params={"version": 1}).status_code
+            == 412
+        )
+        assert browser.delete(f"{API}/session", headers=WRITE).status_code == 412
+        assert browser.get(f"{API}/session").json() == {"account": "demo-b"}
+        assert browser.get(path, headers=new_tab).json() == existing
+        assert "Stale draft" not in {
+            task["title"]
+            for task in browser.get(f"{API}/tasks", headers=new_tab).json()
+        }
+
+        del browser.headers["X-Life-Quest-Account"]
+        assert create(browser, title="Missing account").status_code == 428
+
+
+@pytest.mark.parametrize("field", ["title", "description"])
+def test_null_character_rejected_on_create_and_update(field):
+    with client("demo-a") as user:
+        task = create(user, title="Valid task").json()
+        payload = {"title": "Valid task", field: "invalid\x00text"}
+        invalid_create = create(user, **payload)
+        assert invalid_create.status_code == 422
+        assert invalid_create.json()["detail"][0]["loc"] == ["body", field]
+
+        path = f"{API}/tasks/{task['id']}"
+        invalid_update = user.put(path, headers=WRITE, json={**payload, "version": 1})
+        assert invalid_update.status_code == 422
+        assert invalid_update.json()["detail"][0]["loc"] == ["body", field]
+        assert user.get(path).json() == task

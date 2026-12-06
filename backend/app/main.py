@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 from sqlalchemy import select, text
@@ -57,6 +58,19 @@ def current_owner(request: Request, db: Db) -> str:
 Owner = Annotated[str, Depends(current_owner)]
 
 
+def tab_owner(
+    owner: Owner, x_life_quest_account: Annotated[str | None, Header()] = None
+) -> str:
+    if x_life_quest_account is None:
+        raise HTTPException(428, "Expected account required")
+    if x_life_quest_account != owner:
+        raise HTTPException(412, "Account changed")
+    return owner
+
+
+TabOwner = Annotated[str, Depends(tab_owner)]
+
+
 class Login(BaseModel):
     account: Literal["demo-a", "demo-b"]
 
@@ -71,6 +85,13 @@ class TaskInput(BaseModel):
     priority: Literal["low", "medium", "high"] = "medium"
     due_date: date | None = None
     due_at: AwareDatetime | None = None
+
+    @field_validator("title", "description")
+    @classmethod
+    def reject_null_character(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Null characters are not allowed")
+        return value
 
     @model_validator(mode="after")
     def check_deadline(self):
@@ -133,7 +154,7 @@ def identity(owner: Owner):
 
 
 @app.delete(f"{api}/session", status_code=204, dependencies=[Depends(csrf_guard)])
-def logout(request: Request, db: Db, owner: Owner):
+def logout(request: Request, db: Db, owner: TabOwner):
     db.delete(db.get(DemoSession, digest(request.cookies[cookie])))
     db.commit()
     response = Response(status_code=204)
@@ -163,7 +184,7 @@ def record_completion(db: Session, task_id: UUID, before: str, after: str) -> No
 
 
 @app.get(f"{api}/tasks", response_model=list[TaskView])
-def tasks(db: Db, owner: Owner):
+def tasks(db: Db, owner: TabOwner):
     return db.scalars(
         select(Task)
         .where(Task.owner == owner, Task.archived.is_(False))
@@ -172,7 +193,7 @@ def tasks(db: Db, owner: Owner):
 
 
 @app.get(f"{api}/tasks/{{task_id}}", response_model=TaskView)
-def read_task(task_id: UUID, db: Db, owner: Owner):
+def read_task(task_id: UUID, db: Db, owner: TabOwner):
     return task_for(db, owner, task_id)
 
 
@@ -183,7 +204,7 @@ def read_task(task_id: UUID, db: Db, owner: Owner):
     dependencies=[Depends(csrf_guard)],
 )
 def create_task(
-    body: TaskInput, db: Db, owner: Owner, idempotency_key: Annotated[UUID, Header()]
+    body: TaskInput, db: Db, owner: TabOwner, idempotency_key: Annotated[UUID, Header()]
 ):
     fingerprint = digest(body.model_dump_json())
     statement = insert(Task).values(
@@ -220,7 +241,7 @@ def create_task(
     response_model=TaskView,
     dependencies=[Depends(csrf_guard)],
 )
-def update_task(task_id: UUID, body: TaskUpdate, db: Db, owner: Owner):
+def update_task(task_id: UUID, body: TaskUpdate, db: Db, owner: TabOwner):
     task = task_for(db, owner, task_id, lock=True)
     values = body.model_dump(exclude={"version"})
     if task.version != body.version:
@@ -239,7 +260,7 @@ def update_task(task_id: UUID, body: TaskUpdate, db: Db, owner: Owner):
 @app.delete(
     f"{api}/tasks/{{task_id}}", status_code=204, dependencies=[Depends(csrf_guard)]
 )
-def archive_task(task_id: UUID, version: int, db: Db, owner: Owner):
+def archive_task(task_id: UUID, version: int, db: Db, owner: TabOwner):
     task = task_for(db, owner, task_id, lock=True)
     if task.version != version:
         raise HTTPException(409, "Task changed")

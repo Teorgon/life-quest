@@ -23,8 +23,10 @@ class ApiError extends Error {
   }
 }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch('/api/v1' + path, init);
+async function api<T>(path: string, init?: RequestInit, expectedAccount?: string | null): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (expectedAccount) headers.set('X-Life-Quest-Account', expectedAccount);
+  const response = await fetch('/api/v1' + path, { ...init, headers, cache: 'no-store' });
   if (!response.ok) throw new ApiError(response.status);
   return response.status === 204 ? undefined as T : response.json();
 }
@@ -100,8 +102,19 @@ function App() {
   const [archiving, setArchiving] = useState<string | null>(null);
   const creation = useRef<{ body: string; key: string } | null>(null);
 
+  function resetAccountState() {
+    setTasks([]);
+    setEditing(undefined);
+    setArchiving(null);
+    creation.current = null;
+  }
+
   function report(cause: unknown) {
-    if (cause instanceof ApiError && cause.code === 409) {
+    if (cause instanceof ApiError && (cause.code === 412 || cause.code === 401)) {
+      setAccount(null);
+      resetAccountState();
+      setError('Сессия изменилась. Несохранённые изменения сброшены. Обновите список.');
+    } else if (cause instanceof ApiError && cause.code === 409) {
       setError('Задача изменилась в другом окне. Обновите список перед повторным редактированием.');
     } else if (cause instanceof ApiError && cause.code === 422) {
       setError('Проверьте название и срок задачи.');
@@ -117,14 +130,15 @@ function App() {
     setError('');
     try {
       const session = await api<{ account: string }>('/session');
-      const fresh = await api<Task[]>('/tasks');
+      const fresh = await api<Task[]>('/tasks', undefined, session.account);
+      if (session.account !== account) resetAccountState();
       setAccount(session.account);
       setTasks(fresh);
       setEditing((current) => current ? fresh.find((task) => task.id === current.id) : current);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 401) {
         setAccount(null);
-        setTasks([]);
+        resetAccountState();
       } else {
         report(cause);
       }
@@ -142,7 +156,7 @@ function App() {
   }
 
   async function update(task: Task, changes: TaskInput) {
-    const saved = await api<Task>(`/tasks/${task.id}`, mutation('PUT', { ...changes, version: task.version }));
+    const saved = await api<Task>(`/tasks/${task.id}`, mutation('PUT', { ...changes, version: task.version }), account);
     setTasks((list) => list.map((item) => item.id === saved.id ? saved : item));
   }
 
@@ -155,7 +169,7 @@ function App() {
         if (!creation.current || creation.current.body !== body) {
           creation.current = { body, key: crypto.randomUUID() };
         }
-        const task = await api<Task>('/tasks', mutation('POST', draft, creation.current.key));
+        const task = await api<Task>('/tasks', mutation('POST', draft, creation.current.key), account);
         setTasks((list) => list.some(({ id }) => id === task.id) ? list : [...list, task]);
         creation.current = null;
       }
@@ -193,9 +207,8 @@ function App() {
         </div></section>) : view === 'Профиль' ?
         <section className="panel"><h2>Тестовый аккаунт</h2><p>{account}</p>
           <button disabled={pending} onClick={() => void run(async () => {
-            await api('/session', mutation('DELETE'));
-            setAccount(null); setTasks([]); setEditing(undefined); setArchiving(null);
-            creation.current = null; setView('Сегодня');
+            await api('/session', mutation('DELETE'), account);
+            setAccount(null); resetAccountState(); setView('Сегодня');
           })}>Выйти</button>
         </section> : <>
           {editing !== undefined && <TaskForm key={editing?.id ?? 'new'}
@@ -219,7 +232,7 @@ function App() {
                 {archiving === task.id ? <div className="actions">
                   <span>Архивировать задачу?</span>
                   <button disabled={pending} onClick={() => void run(async () => {
-                    await api(`/tasks/${task.id}?version=${task.version}`, mutation('DELETE'));
+                    await api(`/tasks/${task.id}?version=${task.version}`, mutation('DELETE'), account);
                     setTasks((items) => items.filter((item) => item.id !== task.id));
                     if (editing?.id === task.id) setEditing(undefined);
                     setArchiving(null);

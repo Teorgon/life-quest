@@ -42,3 +42,42 @@ export POSTGRES_PORT="${TEST_POSTGRES_PORT:-55433}" POSTGRES_DB=lifequest_test
 ```
 
 Для Playwright запустите backend с указанными выше тестовыми переменными и Vite на порту 3000. Затем из `frontend/` выполните `npx playwright install chromium` и `npm run test:e2e`. Можно указать доверенный системный браузер через `LIFE_QUEST_CHROMIUM`. Нужен Chromium с рабочей песочницей. Данные браузерных тестов и pytest пишутся в отдельный экземпляр PostgreSQL с временным хранилищем. Его остановка удаляет тестовые данные.
+
+## Аккаунты и почта E1
+
+Запустите `docker compose up -d --wait db mail` вместо запуска одной БД. Mailpit доступен на `http://localhost:8025`. Сервер отправляет коды только на локальный SMTP Mailpit. Зарегистрируйтесь, скопируйте код из письма в форму подтверждения, затем войдите. Для штатного входа и проверки регистрации демо-режим не нужен. Режим восстановления отправляет одноразовый код. Для неподтверждённого адреса тот же запрос повторно выдаёт код подтверждения.
+
+Открывайте локальный интерфейс на `http://localhost:3000`. У обычных аккаунтов cookie по умолчанию имеет флаг Secure. Современный Chromium поддерживает это на localhost. Для другого хоста используйте HTTPS. Локальный Mailpit предназначен только для тестовых адресов.
+
+### Запуск в Windows PowerShell
+
+Нужны Docker Desktop, Node.js 24, Python 3.12 и uv. Из корня репозитория:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+docker compose up -d --wait db mail
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^([A-Z_][A-Z_0-9]*)=(.*)$') {
+    [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+  }
+}
+Set-Location backend
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8004
+```
+
+Во втором терминале:
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Для PWA остановите Vite dev, затем из `frontend` выполните `npm run build` и `npx vite preview --host 127.0.0.1 --port 3000 --strictPort`. Откройте `http://localhost:3000` и используйте пункт установки приложения в меню поддерживаемого браузера.
+
+Для полного набора Playwright нужны Mailpit, тестовая БД, FastAPI и собранный frontend через Vite preview. В тестовой среде задайте `LIFE_QUEST_DEMO=true`, запустите `npx playwright install chromium` и `npm run test:e2e`. Запуск Playwright оставляет песочницу Chromium включённой.
+
+[Ручная приёмка, резервное копирование и восстановление](docs/E1-ACCEPTANCE.md).

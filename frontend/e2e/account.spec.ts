@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
@@ -72,6 +74,40 @@ test('production PWA caches a public offline page and leaves private API uncache
   });
   expect(cached).toEqual(['/offline.html']);
   await page.context().setOffline(true);
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Нет подключения' })).toBeVisible();
+  await expect(page.getByText('Нет подключения. Изменения не будут сохранены до восстановления сети.')).toBeVisible();
+});
+
+test('service worker shows the offline page when navigation loses its connection', async ({ page }) => {
+  const script = await readFile('dist/sw.js');
+  const offline = await readFile('dist/offline.html');
+  let disconnected = false;
+  const server = createServer((request, response) => {
+    if (request.url === '/sw.js') {
+      response.writeHead(200, { 'Content-Type': 'application/javascript' }).end(script);
+    } else if (request.url === '/offline.html') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(offline);
+    } else if (disconnected) {
+      request.socket.destroy();
+    } else {
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+        .end("<script>navigator.serviceWorker.register('/sw.js')</script>");
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No HTTP fixture port');
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    disconnected = true;
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Нет подключения' })).toBeVisible();
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
 });

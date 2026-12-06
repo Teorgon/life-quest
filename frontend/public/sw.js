@@ -16,5 +16,5 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || request.mode !== 'navigate') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
-  event.respondWith(fetch(request).catch(async () => (await caches.match(offlinePage)) ?? Response.error()));
+  event.respondWith(fetch(request, { cache: 'no-store' }).catch(async () => (await caches.match(offlinePage)) ?? Response.error()));
 });

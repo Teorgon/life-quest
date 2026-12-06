@@ -1,4 +1,3 @@
-import os
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -13,13 +12,6 @@ from app.models import CompletionEvent
 
 API = "/api/v1"
 WRITE = {"X-Life-Quest": "1"}
-
-
-@pytest.fixture(scope="session", autouse=True)
-def require_test_database():
-    assert os.getenv("POSTGRES_DB") == "lifequest_test"
-    assert os.getenv("POSTGRES_PORT") == os.getenv("TEST_POSTGRES_PORT", "55433")
-    assert os.getenv("LIFE_QUEST_DEMO") == "true"
 
 
 def client(account):

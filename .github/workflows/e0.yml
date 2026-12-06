@@ -26,6 +26,11 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U lifequest -d lifequest_test"
           --health-interval 2s --health-timeout 3s --health-retries 20
+      mail:
+        image: axllent/mailpit:v1.27.8@sha256:6abc8e633df15eaf785cfcf38bae48e66f64beecdc03121e249d0f9ec15f0707
+        ports:
+          - 1025:1025
+          - 8025:8025
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,7 +66,7 @@ jobs:
           cd ..
           (cd backend && exec uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8004) &
           api_pid=$!
-          (cd frontend && exec ./node_modules/.bin/vite) &
+          (cd frontend && exec ./node_modules/.bin/vite preview --host 127.0.0.1 --port 3000 --strictPort) &
           web_pid=$!
           trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
           for attempt in {1..20}; do
@@ -71,3 +76,10 @@ jobs:
           curl -fsS http://127.0.0.1:3000/api/v1/health
           cd frontend
           npm run test:e2e
+      - name: Save review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: life-quest-review-screenshots
+          path: frontend/test-results/**/life-quest-*.png
+          if-no-files-found: warn

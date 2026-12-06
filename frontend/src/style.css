@@ -61,3 +61,13 @@ li { display: grid; gap: .5rem; padding: .85rem 0; border-top: 1px solid var(--b
   }
   nav button { text-align: center; padding-inline: .1rem; font-size: .75rem; }
 }
+.form-grid { display: grid; gap: .75rem; margin-block: .75rem; }
+.quick { margin-bottom: 1rem; }
+.quick.actions { align-items: end; }
+.form-grid input, .form-grid select { min-width: 0; width: 100%; }
+.inline { display: flex; align-items: center; }
+.form-grid .inline input { width: auto; margin-inline-end: .5rem; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .15rem; }
+.calendar button { padding: .2rem; }
+.calendar small { display: block; }
+button[aria-pressed="true"], button[aria-current="date"] { border-color: var(--accent); }

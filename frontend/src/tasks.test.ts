@@ -25,3 +25,16 @@ describe('deadline groups', () => {
     expect(deadlineGroup({ ...base, status: 'done' }, now)).toBe('done');
   });
 });
+
+describe('account timezone and DST', () => {
+  it('rejects a spring gap and uses the first instant in a fall overlap', async () => {
+    const { zonedInstant } = await import('./tasks');
+    expect(() => zonedInstant('2026-03-29T02:30', 'Europe/Berlin')).toThrow();
+    expect(zonedInstant('2026-10-25T02:30', 'Europe/Berlin')).toBe('2026-10-25T00:30:00.000Z');
+  });
+  it('keeps date-only deadlines independent of timezone', () => {
+    const instant = new Date('2026-12-07T01:00:00Z');
+    expect(deadlineGroup({ ...base, due_date: '2026-12-07' }, instant, 'Asia/Tokyo')).toBe('today');
+    expect(deadlineGroup({ ...base, due_date: '2026-12-07' }, instant, 'America/Los_Angeles')).toBe('upcoming');
+  });
+});

@@ -1,0 +1,73 @@
+name: E0 checks
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    env:
+      POSTGRES_USER: lifequest
+      POSTGRES_PASSWORD: ci-only
+      POSTGRES_DB: lifequest_test
+      POSTGRES_PORT: '55433'
+      TEST_POSTGRES_PORT: '55433'
+      LIFE_QUEST_DEMO: 'true'
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_USER: lifequest
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: lifequest_test
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U lifequest -d lifequest_test"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.9'
+      - name: Backend
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
+          uv run --locked pytest
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Browser tests
+        run: |
+          cd frontend
+          npx playwright install --with-deps chromium
+          cd ..
+          (cd backend && exec uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8004) &
+          api_pid=$!
+          (cd frontend && exec ./node_modules/.bin/vite) &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:3000/api/v1/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/api/v1/health
+          cd frontend
+          npm run test:e2e

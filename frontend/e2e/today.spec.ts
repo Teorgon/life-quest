@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
 for (const width of [360, 390, 768, 1024, 1440]) {
-  test(`persists a dated task at ${width}px`, async ({ page }) => {
+  test(`persists a dated task at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Аккаунт 1' }).click();
@@ -17,6 +17,9 @@ for (const width of [360, 390, 768, 1024, 1440]) {
     await page.reload();
     await expect(page.getByText(title)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 390 || width === 1440) {
+      await page.screenshot({ path: testInfo.outputPath(`life-quest-${width}.png`), fullPage: true });
+    }
   });
 }
 

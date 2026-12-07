@@ -5,6 +5,8 @@ import { addDays, deadlineGroup, taskDay, zonedInstant, zonedMinute } from './ta
 import { AccountForm, defaults, Profile } from './account';
 import type { ActiveSession, Settings } from './account';
 import { Calendar } from './calendar';
+import { ProgressWorkspace } from './progress';
+import type { Goal } from './progress';
 import type { Task, TaskInput } from './tasks';
 import './style.css';
 
@@ -48,7 +50,8 @@ function mutation(method: string, body?: unknown, key?: string): RequestInit {
 
 type Category = { id: string; name: string };
 
-function TaskForm({ task, date, zone, categories, pending, submit, close }: {
+function TaskForm({ task, date, zone, categories, goals, initialGoal, pending, submit, close }: {
+  goals: Goal[]; initialGoal: Goal | null;
   date: string | null; zone: string; categories: Category[];
   task: Task | null; pending: boolean; submit: (draft: TaskInput) => void; close: () => void;
 }) {
@@ -78,6 +81,7 @@ function TaskForm({ task, date, zone, categories, pending, submit, close }: {
       due_date: deadline === 'date' && date ? date : null,
       due_at: instant,
       category_id: String(data.get('category_id') ?? '') || null,
+      goal_id: String(data.get('goal_id') ?? '') || null,
     });
   }
 
@@ -104,6 +108,11 @@ function TaskForm({ task, date, zone, categories, pending, submit, close }: {
       <option value="">Без категории</option>
       {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
     </select></label>
+    <label>Цель задачи<select name="goal_id" defaultValue={task?.goal_id ?? initialGoal?.id ?? ''}>
+      <option value="">Без цели</option>
+      {goals.filter((goal) => goal.status !== 'archived' || goal.id === task?.goal_id)
+        .map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
+    </select></label>
     {timeError && <p role="alert">{timeError}</p>}
     <div className="actions"><button className="primary" disabled={pending}>Сохранить</button>
       <button type="button" disabled={pending} onClick={close}>Отмена</button></div>
@@ -113,6 +122,8 @@ function TaskForm({ task, date, zone, categories, pending, submit, close }: {
 function App() {
   const [demo, setDemo] = useState(false);
   const [settings, setSettings] = useState(defaults);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [initialGoal, setInitialGoal] = useState<Goal | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [day, setDay] = useState<string | null>(null);
@@ -137,6 +148,8 @@ function App() {
   function resetAccountState() {
     setTasks([]);
     setCategories([]);
+    setGoals([]);
+    setInitialGoal(null);
     setSessions([]);
     setQuickTitle('');
     setCategoryFilter('');
@@ -173,15 +186,17 @@ function App() {
       const session = await api<{ account: string }>('/session');
       const expected = session.account;
       const isDemo = expected.startsWith('demo-');
-      const [fresh, freshCategories, preferences] = await Promise.all([
+      const [fresh, freshCategories, preferences, freshGoals] = await Promise.all([
         api<Task[]>('/tasks', undefined, expected),
         api<Category[]>('/categories', mutation('GET'), expected),
         isDemo ? defaults : api<Settings>('/settings', mutation('GET'), expected),
+        api<Goal[]>('/goals', undefined, expected),
       ]);
       if (session.account !== account) resetAccountState();
       setAccount(session.account);
       setTasks(fresh);
       setCategories(freshCategories);
+      setGoals(freshGoals);
       setSettings(preferences);
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 401) {
@@ -225,8 +240,9 @@ function App() {
     setTasks((list) => list.map((item) => item.id === saved.id ? saved : item));
   }
 
-  function openNew(date: string | null = null) {
+  function openNew(date: string | null = null, goal: Goal | null = null) {
     setDay(date);
+    setInitialGoal(goal);
     setEditing(null);
   }
 
@@ -287,7 +303,7 @@ function App() {
                 setSessions(await api<ActiveSession[]>('/accounts/sessions', mutation('GET'), account)));
             }}
             aria-current={view === name ? 'page' : undefined}
-            disabled={name === 'Цели' || name === 'Привычки'}>{name}</button>)}
+            >{name}</button>)}
       </nav>
     </aside>
     <main>
@@ -335,8 +351,8 @@ function App() {
           <section className="panel"><h2>Тестовый аккаунт</h2><p>{account}</p>
             <button disabled={pending} onClick={() => void logout()}>Выйти</button>
           </section> : <>
-          {editing !== undefined && <TaskForm key={editing?.id ?? day ?? 'new'}
-            task={editing} date={day} zone={settings.timezone} categories={categories}
+          {editing !== undefined && <TaskForm key={editing?.id ?? day ?? initialGoal?.id ?? 'new'}
+            task={editing} date={day} zone={settings.timezone} categories={categories} goals={goals} initialGoal={initialGoal}
             pending={pending || loading || offline} submit={(draft) => void save(draft)}
             close={() => { setEditing(undefined); creation.current = null; }} />}
           {view === 'Сегодня' && editing === undefined && <form className="actions quick" onSubmit={(event) => {
@@ -346,11 +362,20 @@ function App() {
             <label>Быстро добавить на сегодня<input value={quickTitle} maxLength={160} required onChange={(event) => setQuickTitle(event.target.value)} /></label>
             <button disabled={pending || loading || offline}>Добавить</button>
           </form>}
+          {['Сегодня', 'Цели', 'Привычки', 'Статистика'].includes(view) &&
+            <ProgressWorkspace key={account + view} view={view} today={dayKey} tasks={tasks} refresh={tasks}
+              read={(path) => api(path, undefined, account)}
+              write={(path, method, payload, key) => run(async () => {
+                await api(path, mutation(method, payload, key), account);
+                if (path.startsWith('/goals')) setGoals(await api<Goal[]>('/goals', undefined, account));
+              })}
+              pending={pending || loading || offline} addTask={(goal) => openNew(null, goal)}
+              openTask={(task) => setEditing(task)} statistics={() => setView('Статистика')} />}
           {(view === 'Задачи' || view === 'Календарь') && <div className="actions quick">
             <button onClick={() => setView('Задачи')} aria-pressed={view === 'Задачи'}>Список</button>
             <button onClick={() => setView('Календарь')} aria-pressed={view === 'Календарь'}>Календарь</button>
           </div>}
-          {view === 'Календарь' ? <Calendar today={dayKey} tasks={tasks} settings={settings} add={openNew} /> : <>
+          {view === 'Календарь' ? <Calendar today={dayKey} tasks={tasks} settings={settings} add={openNew} /> : (view === 'Сегодня' || view === 'Задачи') && <>
           {view === 'Задачи' && <section className="panel quick form-grid">
             <div className="fields">
               <label>Поиск<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
@@ -412,9 +437,9 @@ function App() {
                   <button disabled={pending} onClick={() => setArchiving(null)}>Отмена</button>
                 </div> : <div className="actions">
                   <button disabled={pending} onClick={() => {
-                    const { title, description, priority, status, due_date, due_at, category_id } = task;
+                    const { title, description, priority, status, due_date, due_at, category_id, goal_id } = task;
                     void run(() => update(task, { title, description, priority,
-                      status: status === 'done' ? 'todo' : 'done', due_date, due_at, category_id }));
+                      status: status === 'done' ? 'todo' : 'done', due_date, due_at, category_id, goal_id }));
                   }}>{task.status === 'done' ? 'Вернуть' : 'Выполнить'}</button>
                   <button disabled={pending} onClick={() => setEditing(task)}>Изменить</button>
                   <button disabled={pending} onClick={() => setArchiving(task.id)}>В архив</button>

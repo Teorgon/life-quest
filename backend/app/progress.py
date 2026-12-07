@@ -75,6 +75,7 @@ class Mark(BaseModel):
     model_config = ConfigDict(extra="forbid")
     done: bool
     version: int = Field(ge=1)
+    expected_today: DateBound | None = None
 
 
 def owned(db, model, item_id, owner, *, lock=False):
@@ -269,6 +270,8 @@ def update_habit(item_id: UUID, body: HabitUpdate, owner: TabOwner, db: Db):
 def mark_habit(item_id: UUID, day: DateBound, body: Mark, owner: TabOwner, db: Db):
     row = owned(db, Habit, item_id, owner, lock=True)
     today = now().astimezone(account_zone(db, owner)).date()
+    if body.expected_today is not None and body.expected_today != today:
+        raise HTTPException(409, "Local date changed")
     if row.archived_on is not None or not row.start_date <= day <= today:
         raise HTTPException(422, "Date outside active habit")
     existing = db.get(HabitLog, (item_id, day))

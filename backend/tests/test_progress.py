@@ -135,6 +135,12 @@ def test_habit_idempotency_versions_and_archive(monkeypatch):
         assert first.post(url, headers=headers, json=payload).json() == row
         id_ = row["id"]
         path = f"habits/{id_}/marks/2028-02-29"
+        assert (
+            write(
+                first, path, done=True, version=1, expected_today="2028-02-28"
+            ).status_code
+            == 409
+        )
         assert write(second, path, done=True, version=1).status_code == 404
         assert (
             write(

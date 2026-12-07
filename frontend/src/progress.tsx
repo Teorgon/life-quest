@@ -209,9 +209,9 @@ export function ProgressWorkspace({ view, today, tasks, refresh, read, write, pe
     return true;
   }
 
-  function mark(habit: Habit, day: string) {
+  function mark(habit: Habit, day: string, quick = false) {
     return save(`/habits/${habit.id}/marks/${day}`, 'PUT',
-      { done: !habit.marked.includes(day), version: habit.version });
+      { done: !habit.marked.includes(day), version: habit.version, expected_today: quick ? day : null });
   }
 
   const disabled = pending || busy;
@@ -228,7 +228,7 @@ export function ProgressWorkspace({ view, today, tasks, refresh, read, write, pe
       <section className="panel"><h2>Привычки на сегодня</h2>
         {habits.some((habit) => habit.scheduled_today) ? <ul>
           {habits.filter((habit) => habit.scheduled_today).map((habit) => <li key={habit.id}>
-            <span>{habit.title}</span><button disabled={disabled} onClick={() => void mark(habit, habit.today)}>
+            <span>{habit.title}</span><button disabled={disabled} onClick={() => void mark(habit, habit.today, true)}>
               {habit.marked.includes(habit.today) ? 'Отменить отметку' : 'Отметить выполнение'}
             </button></li>)}</ul> : !busy && <p>На сегодня ничего не запланировано</p>}
       </section>

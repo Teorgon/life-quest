@@ -10,7 +10,16 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .accounts import hasher, limit
 from .main import Db, TabOwner, TaskView, cookie, csrf_guard, digest, now
-from .models import Account, Category, CompletionEvent, DemoSession, Task
+from .models import (
+    Account,
+    Category,
+    CompletionEvent,
+    DemoSession,
+    Goal,
+    Habit,
+    HabitLog,
+    Task,
+)
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(csrf_guard)])
 
@@ -108,7 +117,35 @@ def export(owner: TabOwner, db: Db):
     events = db.scalars(
         select(CompletionEvent).join(Task).where(Task.owner == owner)
     ).all()
+    goals = db.scalars(select(Goal).where(Goal.owner == owner))
+    habits = db.scalars(select(Habit).where(Habit.owner == owner))
+    marks = db.scalars(select(HabitLog).join(Habit).where(Habit.owner == owner))
     return {
+        "goals": [
+            {
+                field: getattr(row, field)
+                for field in ("id", "title", "description", "due_date", "status")
+            }
+            for row in goals
+        ],
+        "habits": [
+            {
+                field: getattr(row, field)
+                for field in (
+                    "id",
+                    "title",
+                    "description",
+                    "start_date",
+                    "mode",
+                    "weekdays",
+                    "archived_on",
+                )
+            }
+            for row in habits
+        ],
+        "habit_logs": [
+            {"habit_id": row.habit_id, "local_date": row.local_date} for row in marks
+        ],
         "email": account.email,
         "settings": Settings.model_validate(account),
         "categories": [
@@ -126,6 +163,7 @@ def export(owner: TabOwner, db: Db):
                 "task_id": event.task_id,
                 "completed": event.completed,
                 "occurred_at": event.occurred_at,
+                "local_date": event.local_date,
             }
             for event in events
         ],
@@ -151,6 +189,8 @@ def delete_account(body: DeleteConfirmation, request: Request, owner: TabOwner, 
     ids = select(Task.id).where(Task.owner == owner)
     db.execute(delete(CompletionEvent).where(CompletionEvent.task_id.in_(ids)))
     db.execute(delete(Task).where(Task.owner == owner))
+    db.execute(delete(Habit).where(Habit.owner == owner))
+    db.execute(delete(Goal).where(Goal.owner == owner))
     db.execute(delete(Category).where(Category.owner == owner))
     db.execute(delete(DemoSession).where(DemoSession.owner == owner))
     db.delete(account)

@@ -45,6 +45,9 @@ class Task(Base):
     version: Mapped[int]
     archived: Mapped[bool]
     category_id: Mapped[UUID | None] = mapped_column(ForeignKey("categories.id"))
+    goal_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("goals.id", name="fk_tasks_goal"), index=True
+    )
     creation_key: Mapped[UUID]
     creation_digest: Mapped[str] = mapped_column(String(64))
 
@@ -56,6 +59,7 @@ class CompletionEvent(Base):
     task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"), index=True)
     completed: Mapped[bool]
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    local_date: Mapped[date] = mapped_column(index=True)
 
 
 class Account(Base):
@@ -99,3 +103,50 @@ class Category(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     owner: Mapped[str] = mapped_column(String(36), index=True)
     name: Mapped[str] = mapped_column(String(80))
+
+
+class Goal(Base):
+    __tablename__ = "goals"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'achieved', 'archived')"),
+        CheckConstraint("version > 0"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(String(2000))
+    due_date: Mapped[date | None]
+    status: Mapped[str] = mapped_column(String(8))
+    version: Mapped[int]
+
+
+class Habit(Base):
+    __tablename__ = "habits"
+    __table_args__ = (
+        CheckConstraint("mode IN ('daily', 'weekly', 'actual')"),
+        CheckConstraint("weekdays BETWEEN 0 AND 127"),
+        CheckConstraint(
+            "(mode = 'weekly' AND weekdays > 0) OR (mode <> 'weekly' AND weekdays = 0)"
+        ),
+        CheckConstraint("version > 0"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(String(2000))
+    start_date: Mapped[date]
+    archived_on: Mapped[date | None]
+    mode: Mapped[str] = mapped_column(String(6))
+    weekdays: Mapped[int]
+    version: Mapped[int]
+
+
+class HabitLog(Base):
+    __tablename__ = "habit_logs"
+
+    habit_id: Mapped[UUID] = mapped_column(
+        ForeignKey("habits.id", ondelete="CASCADE"), primary_key=True
+    )
+    local_date: Mapped[date] = mapped_column(primary_key=True)

@@ -6,9 +6,10 @@ dependencies = [
   "alembic==1.17.2",
   "argon2-cffi==25.1.0",
   "email-validator==2.3.0",
-  "fastapi==0.121.2",
+  "fastapi==0.165.2",
   "psycopg[binary]==3.2.13",
   "sqlalchemy==2.0.44",
+  "tzdata==2026.6",
   "uvicorn==0.38.0",
 ]
 

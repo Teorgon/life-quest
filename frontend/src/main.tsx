@@ -92,7 +92,7 @@ function TaskForm({ task, date, zone, categories, goals, initialGoal, pending, s
       <label>Приоритет<select name="priority" defaultValue={initial.priority}>
         {Object.entries(priorities).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <label>Статус<select name="status" defaultValue={initial.status}>
+      <label>Статус<select aria-label="Статус" name="status" defaultValue={initial.status}>
         {Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
       <label>Срок<select value={deadline} onChange={(event) => setDeadline(event.target.value)}>
@@ -108,7 +108,7 @@ function TaskForm({ task, date, zone, categories, goals, initialGoal, pending, s
       <option value="">Без категории</option>
       {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
     </select></label>
-    <label>Цель задачи<select name="goal_id" defaultValue={(task ? task.goal_id : initialGoal?.id) ?? ''}>
+    <label>Цель задачи<select aria-label="Цель задачи" name="goal_id" defaultValue={(task ? task.goal_id : initialGoal?.id) ?? ''}>
       <option value="">Без цели</option>
       {goals.filter((goal) => goal.status !== 'archived' || goal.id === task?.goal_id)
         .map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}

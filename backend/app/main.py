@@ -23,7 +23,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .db import session
-from .models import Account, Category, CompletionEvent, DemoSession, Task
+from .models import Account, Category, CompletionEvent, DemoSession, Goal, Task
+from .periods import account_zone
 
 app = FastAPI(title="LIFE QUEST", version="0.0.1")
 api = "/api/v1"
@@ -121,6 +122,7 @@ class TaskInput(BaseModel):
     due_date: date | None = None
     due_at: AwareDatetime | None = None
     category_id: UUID | None = None
+    goal_id: UUID | None = None
 
     @field_validator("title", "description")
     @classmethod
@@ -217,11 +219,17 @@ def task_for(db: Session, owner: str, task_id: UUID, *, lock: bool = False) -> T
     return task
 
 
-def record_completion(db: Session, task_id: UUID, before: str, after: str) -> None:
+def record_completion(
+    db: Session, owner: str, task_id: UUID, before: str, after: str
+) -> None:
     if (before == "done") != (after == "done"):
+        instant = now()
         db.add(
             CompletionEvent(
-                task_id=task_id, completed=after == "done", occurred_at=now()
+                task_id=task_id,
+                completed=after == "done",
+                occurred_at=instant,
+                local_date=instant.astimezone(account_zone(db, owner)).date(),
             )
         )
 
@@ -253,6 +261,18 @@ def validate_category(db: Session, owner: str, category_id: UUID | None):
         raise HTTPException(422, "Unknown category")
 
 
+def validate_goal(db: Session, owner: str, goal_id: UUID | None):
+    if goal_id is None:
+        return
+    goal = db.scalar(
+        select(Goal)
+        .where(Goal.owner == owner, Goal.id == goal_id)
+        .with_for_update(read=True)
+    )
+    if goal is None or goal.status == "archived":
+        raise HTTPException(422, "Unknown or archived goal")
+
+
 @app.post(
     f"{api}/tasks",
     response_model=TaskView,
@@ -263,11 +283,16 @@ def create_task(
     body: TaskInput, db: Db, owner: TabOwner, idempotency_key: Annotated[UUID, Header()]
 ):
     validate_category(db, owner, body.category_id)
+    validate_goal(db, owner, body.goal_id)
     values = body.model_dump()
     # Preserve the E0 fingerprint for tasks created without a category.
     fingerprint = digest(
         body.model_dump_json(
-            exclude={"category_id"} if body.category_id is None else None
+            exclude={
+                name
+                for name in ("category_id", "goal_id")
+                if getattr(body, name) is None
+            }
         )
     )
     statement = insert(Task).values(
@@ -284,7 +309,7 @@ def create_task(
         ).returning(Task)
     )
     if created is not None:
-        record_completion(db, created.id, "todo", created.status)
+        record_completion(db, owner, created.id, "todo", created.status)
         result = TaskView.model_validate(created)
     else:
         existing = db.scalar(
@@ -307,12 +332,16 @@ def create_task(
 def update_task(task_id: UUID, body: TaskUpdate, db: Db, owner: TabOwner):
     task = task_for(db, owner, task_id, lock=True)
     values = body.model_dump(exclude={"version"})
+    if "goal_id" not in body.model_fields_set:
+        values["goal_id"] = task.goal_id
     if task.version != body.version:
         if all(getattr(task, key) == value for key, value in values.items()):
             return task
         raise HTTPException(409, "Task changed")
     validate_category(db, owner, body.category_id)
-    record_completion(db, task.id, task.status, body.status)
+    if values["goal_id"] != task.goal_id:
+        validate_goal(db, owner, values["goal_id"])
+    record_completion(db, owner, task.id, task.status, body.status)
     for key, value in values.items():
         setattr(task, key, value)
     task.version += 1
@@ -336,9 +365,11 @@ def archive_task(task_id: UUID, version: int, db: Db, owner: TabOwner):
 def install_account_routes():
     from .accounts import router
     from .planner import router as planner_router
+    from .progress import router as progress_router
 
     app.include_router(router)
     app.include_router(planner_router)
+    app.include_router(progress_router)
 
 
 install_account_routes()

@@ -6,6 +6,7 @@ export type TaskInput = {
   due_date: string | null;
   due_at: string | null;
   category_id?: string | null;
+  goal_id?: string | null;
 };
 
 export type Task = TaskInput & { id: string; version: number };

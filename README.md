@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Нужны Node.js 22.12+ (проверен Node.js 24), npm, Python 3.12, uv и Docker Compose v2. Выполните в Bash из корня репозитория.
+Нужны Node.js 22.13+ (проверен Node.js 24), npm, Python 3.12, uv и Docker Compose v2. Выполните в Bash из корня репозитория.
 
 ```bash
 cp .env.example .env
@@ -81,3 +81,7 @@ npm run dev
 Для полного набора Playwright нужны Mailpit, тестовая БД, FastAPI и собранный frontend через Vite preview. В тестовой среде задайте `LIFE_QUEST_DEMO=true`, запустите `npx playwright install chromium` и `npm run test:e2e`. Запуск Playwright оставляет песочницу Chromium включённой.
 
 [Ручная приёмка, резервное копирование и восстановление](docs/E1-ACCEPTANCE.md).
+
+## Цели, привычки и статистика E2
+
+Для обновления существующей локальной копии Windows с сохранением данных и ручной проверки используйте [инструкцию E2](docs/E2-ACCEPTANCE.md). Проект закрытого стенда описан отдельно в [STAGING-DEPLOYMENT.md](docs/STAGING-DEPLOYMENT.md).

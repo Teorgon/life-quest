@@ -7,6 +7,7 @@
 | npm, все зависимости | 8 moderate, 1 high, 2 critical | 0 |
 | npm, только runtime | 0 | 0 |
 | pip-audit, Python runtime | 10 записей по 5 уникальным advisory у Starlette | 0 |
+| pip-audit, включая dev | 12 записей по 6 уникальным advisory у Starlette и pytest | 0 |
 | Trivy, PostgreSQL 17 Alpine | 1 critical, 39 high, 44 medium, 16 low, 1 unknown | Без изменения digest |
 | Trivy, Mailpit | 3 critical, 82 high, 109 medium, 66 low, 2 unknown | 0 critical, 7 high, 4 medium, 6 low |
 
@@ -19,7 +20,7 @@
 
 ## Python
 
-В исходном lock-файле FastAPI 0.121.2 подключал Starlette 0.49.3. Уникальные записи: PYSEC-2026-161, PYSEC-2026-2280, PYSEC-2026-2281, PYSEC-2026-248 и PYSEC-2026-249. Приложение использует Starlette для HTTP, cookies и middleware, поэтому обновление важно и для локального режима. FastAPI 0.165.2 разрешает Starlette 1.10.0. Для зон IANA на Windows явно добавлен `tzdata`. В тестах сохраняется предупреждение Starlette о переходе с httpx на httpx2.
+В исходном lock-файле FastAPI 0.121.2 подключал Starlette 0.49.3. Уникальные записи: PYSEC-2026-161, PYSEC-2026-2280, PYSEC-2026-2281, PYSEC-2026-248 и PYSEC-2026-249. Приложение использует Starlette для HTTP, cookies и middleware, поэтому обновление важно и для локального режима. FastAPI 0.165.2 разрешает Starlette 1.10.0. Для зон IANA на Windows явно добавлен `tzdata`. Отдельный аудит dev-зависимостей показал PYSEC-2026-1845 в pytest 9.0.1, связанный с локальными временными каталогами UNIX. Pytest обновлён до 9.0.3. В тестах сохраняется предупреждение Starlette о переходе с httpx на httpx2.
 
 ## Образы
 
